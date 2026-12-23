@@ -217,9 +217,9 @@
   </main>
 
   <script type="module">
-    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
-    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+    import * as THREE from 'https://esm.sh/three@0.160.0';
+    import { OrbitControls } from 'https://esm.sh/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+    import { GLTFLoader } from 'https://esm.sh/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 
     // =========================================================================
     // CONFIGURACIÓN BASE DE THREE.JS
@@ -279,4 +279,79 @@
         Nucleo_Interno: { nombre: 'Núcleo interno', desc: 'Centro de la Tierra (5.150–6.371 km). Hierro y níquel sólidos debido a la altísima presión.' }
       },
       geodinamico: {
-        Corteza_Terrestre: { nombre: 'Litosfera', desc: 'Capa rígida superficial (corteza + parte superior del manto) fragmentada en placas tect
+        Corteza_Terrestre: { nombre: 'Litosfera', desc: 'Capa rígida superficial (corteza + parte superior del manto) fragmentada en placas tectónicas.' },
+        Manto_Superior: { nombre: 'Astenosfera', desc: 'Zona plástica y parcialmente fundida sobre la que se deslizan las placas litosféricas.' },
+        Manto_Inferior: { nombre: 'Mesosfera', desc: 'Resto del manto sólido sometido a grandes presiones con corrientes de convección lentas.' },
+        Nucleo_Externo: { nombre: 'Endosfera externa', desc: 'Capa líquida metálica en movimiento que produce la geodinamo terrestre.' },
+        Nucleo_Interno: { nombre: 'Endosfera interna', desc: 'Núcleo metálico sólido a temperaturas superiores a 5.000 °C.' }
+      }
+    };
+
+    let modeloActual = 'geoquimico';
+    const layerMeshes = {};
+    const layerBasePos = {};
+    let selectedLayerKey = null;
+
+    function renderLayerList() {
+      const ul = document.getElementById('layer-list');
+      ul.innerHTML = '';
+      Object.entries(infoCapas[modeloActual]).forEach(([key, data]) => {
+        const li = document.createElement('li');
+        li.textContent = data.nombre;
+        li.dataset.key = key;
+        if (key === selectedLayerKey) li.classList.add('selected');
+        li.addEventListener('click', () => selectLayer(key));
+        ul.appendChild(li);
+      });
+    }
+
+    function selectLayer(key) {
+      selectedLayerKey = key;
+      const data = infoCapas[modeloActual][key];
+      if (!data) return;
+      document.getElementById('layer-info').innerHTML = `<h3>${data.nombre}</h3><p>${data.desc}</p>`;
+      document.querySelectorAll('#layer-list li').forEach(li => {
+        li.classList.toggle('selected', li.dataset.key === key);
+      });
+      Object.entries(layerMeshes).forEach(([k, mesh]) => {
+        if (mesh.material && 'emissiveIntensity' in mesh.material) {
+          mesh.material.emissiveIntensity = k === key ? 1.4 : 0.6;
+        }
+      });
+    }
+
+    // =========================================================================
+    // CARGA DE LOS 3 ARCHIVOS .GLB CON MANEJO DE ERRORES
+    // =========================================================================
+    let loadedCount = 0;
+    const totalModels = 3;
+
+    function checkLoaded() {
+      loadedCount++;
+      if (loadedCount === totalModels) {
+        loaderMsg.style.display = 'none';
+      } else {
+        loaderMsg.textContent = `Cargando modelos 3D (${loadedCount}/${totalModels})...`;
+      }
+    }
+
+    function onLoadError(nombre, err) {
+      loaderMsg.style.color = '#f87171';
+      loaderMsg.textContent = `Error cargando ${nombre}. Comprueba que existe en la carpeta modelos/ en minúsculas.`;
+      console.error(`Error en ${nombre}:`, err);
+    }
+
+    // 1. CAPAS
+    loader.load('modelos/capas.glb', (gltf) => {
+      const root = gltf.scene;
+      centerGroup(root);
+      groups.capas.add(root);
+
+      root.traverse((obj) => {
+        if (obj.isMesh && infoCapas.geoquimico[obj.name]) {
+          layerMeshes[obj.name] = obj;
+          layerBasePos[obj.name] = obj.position.clone();
+        }
+      });
+      renderLayerList();
+      checkLoaded
