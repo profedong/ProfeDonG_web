@@ -68,13 +68,14 @@
       position: absolute;
       top: 12px;
       left: 12px;
-      background: rgba(17, 26, 46, 0.88);
+      background: rgba(17, 26, 46, 0.92);
       border: 1px solid var(--border);
-      padding: 0.4rem 0.75rem;
+      padding: 0.5rem 0.8rem;
       border-radius: 8px;
       font-size: 0.85rem;
       color: var(--accent);
       z-index: 5;
+      max-width: calc(100% - 24px);
     }
     aside {
       background: var(--panel);
@@ -215,19 +216,10 @@
     </aside>
   </main>
 
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
-
   <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 
     // =========================================================================
     // CONFIGURACIÓN BASE DE THREE.JS
@@ -264,3 +256,27 @@
     };
     scene.add(groups.capas, groups.deriva, groups.expansion);
     groups.deriva.visible = false;
+    groups.expansion.visible = false;
+
+    const loader = new GLTFLoader();
+    let activeTab = 'capas';
+
+    function centerGroup(root) {
+      const box = new THREE.Box3().setFromObject(root);
+      const center = box.getCenter(new THREE.Vector3());
+      root.position.sub(center);
+    }
+
+    // =========================================================================
+    // DATOS DE LAS CAPAS (GEOQUÍMICO VS GEODINÁMICO)
+    // =========================================================================
+    const infoCapas = {
+      geoquimico: {
+        Corteza_Terrestre: { nombre: 'Corteza terrestre', desc: 'Capa sólida y más externa (5–70 km). Compuesta por silicatos ligeros (granito en continentes y basalto en océanos).' },
+        Manto_Superior: { nombre: 'Manto superior', desc: 'Desde la discontinuidad de Mohorovičić hasta ~670 km. Roca densa rica en hierro y magnesio (peridotita).' },
+        Manto_Inferior: { nombre: 'Manto inferior', desc: 'Desde 670 km hasta 2.900 km de profundidad. Sólido pero capaz de fluir lentamente por convección.' },
+        Nucleo_Externo: { nombre: 'Núcleo externo', desc: 'Entre 2.900 y 5.150 km. Aleación de hierro y níquel en estado líquido; genera el campo magnético terrestre.' },
+        Nucleo_Interno: { nombre: 'Núcleo interno', desc: 'Centro de la Tierra (5.150–6.371 km). Hierro y níquel sólidos debido a la altísima presión.' }
+      },
+      geodinamico: {
+        Corteza_Terrestre: { nombre: 'Litosfera', desc: 'Capa rígida superficial (corteza + parte superior del manto) fragmentada en placas tect
