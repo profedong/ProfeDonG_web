@@ -155,7 +155,7 @@
           </div>
           <label class="toggle-row" style="margin-top: 0.7rem;">
             <input type="checkbox" id="chk-labels" checked />
-            <span>Mostrar etiquetas 3D de capas</span>
+            <span>Mostrar etiquetas y flechas de capas</span>
           </label>
           <label class="toggle-row">
             <input type="checkbox" id="chk-disc" checked />
@@ -310,6 +310,39 @@
       return sprite;
     }
 
+    // Generador de flecha/línea conectora 3D con punto marcador en el destino
+    function makePointerArrow(startPos, targetPos, colorHex = 0x38bdf8) {
+      const group = new THREE.Group();
+
+      // Línea conectora
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([startPos, targetPos]);
+      const lineMat = new THREE.LineBasicMaterial({ color: colorHex, depthTest: false, transparent: true, opacity: 0.92 });
+      const line = new THREE.Line(lineGeo, lineMat);
+      line.renderOrder = 998;
+      group.add(line);
+
+      // Punto (esfera pequeña) en el extremo que toca la capa
+      const dotGeo = new THREE.SphereGeometry(0.065, 16, 16);
+      const dotMat = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false });
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.position.copy(targetPos);
+      dot.renderOrder = 999;
+      group.add(dot);
+
+      // Punta de flecha (cono pequeño apuntando al objetivo)
+      const dir = new THREE.Vector3().subVectors(targetPos, startPos).normalize();
+      const coneGeo = new THREE.ConeGeometry(0.06, 0.18, 12);
+      const coneMat = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false });
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      const conePos = new THREE.Vector3().copy(targetPos).addScaledVector(dir, -0.10);
+      cone.position.copy(conePos);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      cone.renderOrder = 999;
+      group.add(cone);
+
+      return { group, line, dot, cone, baseStart: startPos.clone(), baseTarget: targetPos.clone() };
+    }
+
     // =========================================================================
     // DATOS DE LAS CAPAS Y DISCONTINUIDADES
     // =========================================================================
@@ -330,44 +363,65 @@
       }
     };
 
-    // Posiciones de etiquetas sin solapamiento
+    // Posiciones de etiquetas y punto exacto al que apunta su flecha
     const layerLabelPos = {
-      Corteza_Terrestre: new THREE.Vector3(3.10,  1.45, 0.20),
-      Manto_Superior:    new THREE.Vector3(2.90,  0.55, 0.55),
-      Manto_Inferior:    new THREE.Vector3(2.55, -0.35, 0.75),
-      Nucleo_Externo:    new THREE.Vector3(2.05, -1.15, 0.95),
-      Nucleo_Interno:    new THREE.Vector3(0.45, -1.85, 1.15)
+      Corteza_Terrestre: new THREE.Vector3(3.15,  1.45, 0.20),
+      Manto_Superior:    new THREE.Vector3(2.95,  0.55, 0.55),
+      Manto_Inferior:    new THREE.Vector3(2.60, -0.35, 0.75),
+      Nucleo_Externo:    new THREE.Vector3(2.10, -1.15, 0.95),
+      Nucleo_Interno:    new THREE.Vector3(0.45, -1.95, 1.15)
+    };
+
+    const layerTargetPos = {
+      Corteza_Terrestre: new THREE.Vector3(1.55,  1.25, 0.20),
+      Manto_Superior:    new THREE.Vector3(1.30,  0.65, 0.45),
+      Manto_Inferior:    new THREE.Vector3(0.95,  0.15, 0.55),
+      Nucleo_Externo:    new THREE.Vector3(0.55, -0.15, 0.55),
+      Nucleo_Interno:    new THREE.Vector3(0.15, -0.25, 0.35)
     };
 
     const discData = [
-      { mesh: 'Discontinuidad_Moho',      text: 'Moho (~35 km)',        pos: new THREE.Vector3(-3.05,  1.40, 0.35), color: '#4ade80' },
-      { mesh: 'Discontinuidad_Repetti',   text: 'Repetti (~670 km)',    pos: new THREE.Vector3(-3.15,  0.45, 0.55), color: '#facc15' },
-      { mesh: 'Discontinuidad_Gutenberg', text: 'Gutenberg (2.900 km)', pos: new THREE.Vector3(-3.05, -0.50, 0.75), color: '#22d3ee' },
-      { mesh: 'Discontinuidad_Lehmann',   text: 'Lehmann (5.150 km)',   pos: new THREE.Vector3(-2.65, -1.45, 0.95), color: '#f8fafc' }
+      { mesh: 'Discontinuidad_Moho',      text: 'Mohorovičić (~35 km)',        pos: new THREE.Vector3(-3.05,  1.40, 0.35), target: new THREE.Vector3(-0.20,  1.75, 0.35), color: '#4ade80' },
+      { mesh: 'Discontinuidad_Repetti',   text: 'Repetti (~670 km)',    pos: new THREE.Vector3(-3.15,  0.45, 0.55), target: new THREE.Vector3(-0.20,  1.30, 0.55), color: '#facc15' },
+      { mesh: 'Discontinuidad_Gutenberg', text: 'Gutenberg (2.900 km)', pos: new THREE.Vector3(-3.05, -0.50, 0.75), target: new THREE.Vector3(-0.20,  0.75, 0.65), color: '#22d3ee' },
+      { mesh: 'Discontinuidad_Lehmann',   text: 'Lehmann (5.150 km)',   pos: new THREE.Vector3(-2.65, -1.45, 0.95), target: new THREE.Vector3(-0.10,  0.30, 0.45), color: '#f8fafc' }
     ];
 
     let modeloActual = 'geoquimico';
     const layerMeshes = {};
     const layerBasePos = {};
+    const layerArrows = {};
     const discMeshes = [];
     let selectedLayerKey = null;
 
     function rebuildLayerLabels() {
       labelsGroup.clear();
       Object.entries(infoCapas[modeloActual]).forEach(([key, data]) => {
-        const sp = makeTextSprite(data.nombre, 'rgba(15, 23, 42, 0.88)', '#38bdf8');
+        const sp = makeTextSprite(data.nombre, 'rgba(15, 23, 42, 0.90)', '#38bdf8');
         sp.position.copy(layerLabelPos[key]);
         labelsGroup.add(sp);
+
+        // Flecha conectora desde el borde izquierdo de la etiqueta hacia la capa
+        const arrowStart = layerLabelPos[key].clone().add(new THREE.Vector3(-0.95, 0, 0));
+        const arrow = makePointerArrow(arrowStart, layerTargetPos[key], 0x38bdf8);
+        layerArrows[key] = arrow;
+        labelsGroup.add(arrow.group);
       });
     }
 
     function buildDiscLabels() {
       discLabelsGroup.clear();
       discData.forEach(d => {
-        const sp = makeTextSprite(d.text, 'rgba(9, 13, 24, 0.9)', d.color, d.color);
+        const sp = makeTextSprite(d.text, 'rgba(9, 13, 24, 0.92)', d.color, d.color);
         sp.position.copy(d.pos);
         sp.scale.set(2.0, 0.36, 1);
         discLabelsGroup.add(sp);
+
+        // Flecha conectora desde el borde derecho de la etiqueta hacia la discontinuidad
+        const arrowStart = d.pos.clone().add(new THREE.Vector3(0.90, 0, 0));
+        const colorHex = new THREE.Color(d.color).getHex();
+        const arrow = makePointerArrow(arrowStart, d.target, colorHex);
+        discLabelsGroup.add(arrow.group);
       });
     }
 
@@ -407,6 +461,16 @@
           mesh.material.needsUpdate = true;
         }
       });
+
+      // Resaltar también la flecha de la capa seleccionada
+      Object.entries(layerArrows).forEach(([k, arrow]) => {
+        const isSelected = (k === key);
+        const col = isSelected ? 0xf59e0b : 0x38bdf8;
+        arrow.line.material.color.setHex(col);
+        arrow.line.material.opacity = isSelected ? 1.0 : 0.45;
+        arrow.dot.material.color.setHex(col);
+        arrow.cone.material.color.setHex(col);
+      });
     }
 
     // =========================================================================
@@ -439,7 +503,6 @@
       root.traverse((obj) => {
         if (!obj.isMesh) return;
 
-        // Respaldo de material para la corteza con polygonOffset para evitar Z-fighting en el corte
         if (obj.name === 'Corteza_Terrestre') {
           obj.material = new THREE.MeshStandardMaterial({
             color: 0x2563eb,
@@ -494,7 +557,7 @@
       checkLoaded();
     }, undefined, (err) => onLoadError('modelos/deriva.glb', err));
 
-    // 3. EXPANSIÓN OCEÁNICA (NACIMIENTO CONTINUO DESDE EL CENTRO)
+    // 3. EXPANSIÓN OCEÁNICA
     const expBands = [];
     const expMaxDist = 3.2;
 
@@ -578,6 +641,20 @@
         const base = layerBasePos[name];
         const dir = explodeDirs[name] || new THREE.Vector3();
         mesh.position.copy(base).addScaledVector(dir, t * 2.2);
+
+        // Actualizar la punta de la flecha para que siga a la capa en vista explosiva
+        const arrow = layerArrows[name];
+        if (arrow) {
+          const newTarget = arrow.baseTarget.clone().addScaledVector(dir, t * 2.2);
+          arrow.dot.position.copy(newTarget);
+          const posAttr = arrow.line.geometry.attributes.position;
+          posAttr.setXYZ(1, newTarget.x, newTarget.y, newTarget.z);
+          posAttr.needsUpdate = true;
+
+          const arrowDir = new THREE.Vector3().subVectors(newTarget, arrow.baseStart).normalize();
+          arrow.cone.position.copy(newTarget).addScaledVector(arrowDir, -0.10);
+          arrow.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), arrowDir);
+        }
       });
     });
 
@@ -606,7 +683,6 @@
       applyDeriva(0);
     });
 
-    // Expansión oceánica: las bandas nacen en x = 0 y se alejan simétricamente en bucle
     const expSlider = document.getElementById('exp-slider');
     const expVal = document.getElementById('exp-val');
     let expPlaying = true;
