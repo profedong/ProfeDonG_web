@@ -354,4 +354,193 @@
         }
       });
       renderLayerList();
-      checkLoaded
+      checkLoaded();
+    }, undefined, (err) => onLoadError('modelos/capas.glb', err));
+
+    // 2. DERIVA CONTINENTAL
+    const derivaBlocks = {};
+    const derivaInit = {};
+    const derivaOffsets = {
+      Continente_Norteamerica: { pos: new THREE.Vector3(-1.3, 0, -0.7), rotZ: 0.25 },
+      Continente_Sudamerica:   { pos: new THREE.Vector3(-1.1, 0,  0.8), rotZ: -0.2 },
+      Continente_Eurasia:      { pos: new THREE.Vector3( 1.2, 0, -0.6), rotZ: -0.15 },
+      Continente_Africa:       { pos: new THREE.Vector3( 0.8, 0,  0.7), rotZ: 0.12 }
+    };
+
+    loader.load('modelos/deriva.glb', (gltf) => {
+      const root = gltf.scene;
+      centerGroup(root);
+      groups.deriva.add(root);
+
+      root.traverse((obj) => {
+        if (obj.isMesh && derivaOffsets[obj.name]) {
+          derivaBlocks[obj.name] = obj;
+          derivaInit[obj.name] = {
+            pos: obj.position.clone(),
+            rotZ: obj.rotation.z
+          };
+        }
+      });
+      checkLoaded();
+    }, undefined, (err) => onLoadError('modelos/deriva.glb', err));
+
+    // 3. EXPANSIÓN OCEÁNICA
+    const expBands = [];
+    loader.load('modelos/expansion.glb', (gltf) => {
+      const root = gltf.scene;
+      centerGroup(root);
+      groups.expansion.add(root);
+
+      root.traverse((obj) => {
+        if (obj.isMesh && obj.name.startsWith('Expansion_Banda_')) {
+          const dir = obj.name.includes('_Der_') ? 1 : -1;
+          expBands.push({ obj, dir, baseX: obj.position.x });
+        }
+      });
+      checkLoaded();
+    }, undefined, (err) => onLoadError('modelos/expansion.glb', err));
+
+    // =========================================================================
+    // CONTROLES DE INTERFAZ
+    // =========================================================================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.panel-section').forEach(s => s.classList.remove('active'));
+        document.getElementById(`panel-${activeTab}`).classList.add('active');
+
+        Object.keys(groups).forEach(k => groups[k].visible = (k === activeTab));
+
+        if (activeTab === 'capas') camera.position.set(6, 4.5, 7);
+        if (activeTab === 'deriva') camera.position.set(0, 6.5, 5.5);
+        if (activeTab === 'expansion') camera.position.set(0, 4.2, 6.5);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      });
+    });
+
+    document.getElementById('btn-geoquimico').addEventListener('click', (e) => {
+      modeloActual = 'geoquimico';
+      e.target.classList.add('active');
+      document.getElementById('btn-geodinamico').classList.remove('active');
+      renderLayerList();
+      if (selectedLayerKey) selectLayer(selectedLayerKey);
+    });
+    document.getElementById('btn-geodinamico').addEventListener('click', (e) => {
+      modeloActual = 'geodinamico';
+      e.target.classList.add('active');
+      document.getElementById('btn-geoquimico').classList.remove('active');
+      renderLayerList();
+      if (selectedLayerKey) selectLayer(selectedLayerKey);
+    });
+
+    const explodeDirs = {
+      Nucleo_Interno:    new THREE.Vector3(-0.3, 0, -0.3),
+      Nucleo_Externo:    new THREE.Vector3(0.4, 0.2, 0.4),
+      Manto_Inferior:    new THREE.Vector3(-0.8, 0.5, 0.8),
+      Manto_Superior:    new THREE.Vector3(1.1, 0.8, -0.9),
+      Corteza_Terrestre: new THREE.Vector3(1.5, 1.1, -1.2)
+    };
+    document.getElementById('explode-slider').addEventListener('input', (e) => {
+      const t = Number(e.target.value) / 100;
+      document.getElementById('explode-val').textContent = `${e.target.value}%`;
+      Object.entries(layerMeshes).forEach(([name, mesh]) => {
+        const base = layerBasePos[name];
+        const dir = explodeDirs[name] || new THREE.Vector3();
+        mesh.position.copy(base).addScaledVector(dir, t * 2.2);
+      });
+    });
+
+    const derivaSlider = document.getElementById('deriva-slider');
+    const derivaVal = document.getElementById('deriva-val');
+    let derivaPlaying = false;
+
+    function applyDeriva(t) {
+      const ma = Math.round(250 * (1 - t));
+      derivaVal.textContent = ma > 200 ? `${ma} Ma (Pangea)` : ma < 10 ? `${ma} Ma (Actualidad)` : `${ma} Ma`;
+      Object.entries(derivaBlocks).forEach(([name, obj]) => {
+        const init = derivaInit[name];
+        const off = derivaOffsets[name];
+        obj.position.copy(init.pos).addScaledVector(off.pos, t);
+        obj.rotation.z = init.rotZ + off.rotZ * t;
+      });
+    }
+    derivaSlider.addEventListener('input', (e) => {
+      derivaPlaying = false;
+      applyDeriva(Number(e.target.value) / 100);
+    });
+    document.getElementById('btn-deriva-play').addEventListener('click', () => { derivaPlaying = !derivaPlaying; });
+    document.getElementById('btn-deriva-reset').addEventListener('click', () => {
+      derivaPlaying = false;
+      derivaSlider.value = 0;
+      applyDeriva(0);
+    });
+
+    const expSlider = document.getElementById('exp-slider');
+    const expVal = document.getElementById('exp-val');
+    let expPlaying = true;
+
+    function applyExpansion(t) {
+      expVal.textContent = `${Math.round(t * 100)}%`;
+      expBands.forEach(({ obj, dir, baseX }) => {
+        obj.position.x = baseX + dir * t * 1.4;
+      });
+    }
+    expSlider.addEventListener('input', (e) => {
+      expPlaying = false;
+      document.getElementById('btn-exp-play').textContent = 'Reanudar';
+      applyExpansion(Number(e.target.value) / 100);
+    });
+    document.getElementById('btn-exp-play').addEventListener('click', (e) => {
+      expPlaying = !expPlaying;
+      e.target.textContent = expPlaying ? 'Pausar' : 'Reanudar';
+    });
+    document.getElementById('btn-exp-reset').addEventListener('click', () => {
+      expSlider.value = 0;
+      applyExpansion(0);
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (activeTab !== 'capas') return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(Object.values(layerMeshes), false);
+      if (hits.length > 0) selectLayer(hits[0].object.name);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = wrap.clientWidth / wrap.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      if (activeTab === 'deriva' && derivaPlaying) {
+        let v = Number(derivaSlider.value) + dt * 18;
+        if (v >= 100) { v = 100; derivaPlaying = false; }
+        derivaSlider.value = v;
+        applyDeriva(v / 100);
+      }
+
+      if (activeTab === 'expansion' && expPlaying) {
+        let v = (Number(expSlider.value) + dt * 22) % 100;
+        expSlider.value = v;
+        applyExpansion(v / 100);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
